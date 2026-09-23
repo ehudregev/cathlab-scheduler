@@ -110,12 +110,81 @@ def _first_name(name):
     return words[0] if words else name
 
 
+PREF_COLOR = (0, 130, 60)      # green — doctor actively requested this date
+DEFAULT_TEXT_COLOR = (0, 0, 0)
+
+
+def _avail_tokens(date_str, doctors, req_by_doctor, kind):
+    """
+    Build the list of (first_name, is_preferred) tuples for doctors available
+    on date_str for the given duty kind ("oncall" or "session"), preserving
+    the input doctors order. is_preferred is True when the doctor explicitly
+    requested to do this duty on this date.
+    """
+    unavail_attr = "unavailable_oncall" if kind == "oncall" else "unavailable_session"
+    pref_attr = "preferred_oncall" if kind == "oncall" else "preferred_session"
+
+    tokens = []
+    for doc in doctors:
+        r = req_by_doctor.get(doc.id)
+        unavail = getattr(r, unavail_attr) if r else set()
+        if date_str in unavail:
+            continue
+        pref_set = getattr(r, pref_attr) if r else set()
+        tokens.append((_first_name(doc.name), date_str in pref_set))
+    return tokens
+
+
+def _draw_avail_cell(pdf, x, y, w, h, tokens, font_size):
+    """
+    Draw a bordered/filled cell containing space-separated doctor names,
+    rendering names that requested the date in PREF_COLOR (bold) and the
+    rest in the default color. Assumes pdf fill color is already set.
+    """
+    pdf.set_xy(x, y)
+    pdf.cell(w, h, "", border=1, fill=True)  # box only
+
+    if not tokens:
+        pdf.set_xy(x, y)
+        pdf.set_font("Heebo", "", font_size)
+        pdf.set_text_color(*DEFAULT_TEXT_COLOR)
+        pdf.cell(w, h, bidi("—"), border=0, align="C")
+        return
+
+    # Measure each token (with the font style it will be drawn in)
+    measured = []
+    for name, is_pref in tokens:
+        pdf.set_font("Heebo", "B" if is_pref else "", font_size)
+        txt = bidi(name)
+        measured.append((txt, is_pref, pdf.get_string_width(txt)))
+
+    pdf.set_font("Heebo", "", font_size)
+    space_w = pdf.get_string_width(" ")
+    total_w = sum(m[2] for m in measured) + space_w * (len(measured) - 1)
+    start_x = max(x, x + (w - total_w) / 2)
+
+    # Draw right-to-left: the first doctor in the list ends up rightmost,
+    # matching how a joined RTL string would normally read.
+    cur_x = start_x
+    for txt, is_pref, tw in reversed(measured):
+        pdf.set_xy(cur_x, y)
+        pdf.set_font("Heebo", "B" if is_pref else "", font_size)
+        pdf.set_text_color(*(PREF_COLOR if is_pref else DEFAULT_TEXT_COLOR))
+        pdf.cell(tw, h, txt, border=0, align="C")
+        cur_x += tw + space_w
+
+    pdf.set_text_color(*DEFAULT_TEXT_COLOR)
+    pdf.set_font("Heebo", "", font_size)
+    pdf.set_xy(x + w, y)
+
+
 def generate_availability_pdf(year, month, month_name, days, holiday_set,
                                oncall_doctors, session_doctors, req_by_doctor):
     """
     PDF table: rows = days of month, columns = כוננות / ססיה.
     Each cell lists initials of doctors available for assignment that day.
-    Weekends (Fri/Sat) are highlighted in blue.
+    Weekends (Fri/Sat) are highlighted in blue. Doctors who explicitly
+    requested to do that duty on that date are shown in green/bold.
     """
     pdf = FPDF(orientation="P", unit="mm", format="A4")
     pdf.add_font("Heebo", style="", fname=FONT_PATH)
@@ -129,6 +198,14 @@ def generate_availability_pdf(year, month, month_name, days, holiday_set,
     pdf.cell(0, 10, bidi(f"זמינות לשיבוץ — {month_name} {year}"),
              new_x="LMARGIN", new_y="NEXT", align="C")
     pdf.ln(2)
+
+    # Legend note for the preferred-date coloring
+    pdf.set_font("Heebo", "B", 8)
+    pdf.set_text_color(*PREF_COLOR)
+    pdf.cell(0, 5, bidi("שם בצבע ירוק ומודגש = הרופא ביקש לעשות כוננות/ססיה בתאריך זה"),
+             new_x="LMARGIN", new_y="NEXT", align="C")
+    pdf.set_text_color(0, 0, 0)
+    pdf.ln(1)
 
     # Column widths  (A4 portrait = 210mm, margins 8+8)
     usable = 194  # 210 - 16
@@ -147,9 +224,10 @@ def generate_availability_pdf(year, month, month_name, days, holiday_set,
 
     pdf.set_text_color(0, 0, 0)
     pdf.set_font("Heebo", "", 8)
+    font_size = 8
 
-    # Fit all days on one page (A4 portrait height 297mm, overhead ~27mm, bottom margin 8mm)
-    row_h = min(7.5, (297 - 27 - 8) / max(len(days), 1))
+    # Fit all days on one page (A4 portrait height 297mm, overhead ~33mm, bottom margin 8mm)
+    row_h = min(7.5, (297 - 33 - 8) / max(len(days), 1))
 
     for day in days:
         date_str = day.strftime("%Y-%m-%d")
@@ -163,32 +241,21 @@ def generate_availability_pdf(year, month, month_name, days, holiday_set,
         else:
             pdf.set_fill_color(245, 245, 245)
 
-        # Available oncall doctors
-        oncall_names = []
-        for doc in oncall_doctors:
-            r = req_by_doctor.get(doc.id)
-            unavail = r.unavailable_oncall if r else set()
-            if date_str not in unavail:
-                oncall_names.append(_first_name(doc.name))
-        oncall_text = bidi(" ".join(oncall_names)) if oncall_names else bidi("—")
+        oncall_tokens = _avail_tokens(date_str, oncall_doctors, req_by_doctor, "oncall")
+        # Sessions only happen Sun–Thu on non-holidays
+        session_tokens = [] if is_weekend else _avail_tokens(date_str, session_doctors, req_by_doctor, "session")
 
-        # Available session doctors (sessions only on Sun–Thu non-holiday)
-        if is_weekend:
-            session_text = bidi("—")
-        else:
-            session_names = []
-            for doc in session_doctors:
-                r = req_by_doctor.get(doc.id)
-                unavail = r.unavailable_session if r else set()
-                if date_str not in unavail:
-                    session_names.append(_first_name(doc.name))
-            session_text = bidi(" ".join(session_names)) if session_names else bidi("—")
+        row_y = pdf.get_y()
+        row_x = pdf.get_x()
 
         day_label = bidi(f"{day.strftime('%d/%m')} {DAY_NAMES_HE[day.weekday()]}")
-        pdf.cell(col_date,    row_h, day_label,    border=1, align="C", fill=True)
-        pdf.cell(col_content, row_h, oncall_text,  border=1, align="C", fill=True)
-        pdf.cell(col_content, row_h, session_text, border=1, align="C", fill=True)
-        pdf.ln()
+        pdf.set_font("Heebo", "", font_size)
+        pdf.cell(col_date, row_h, day_label, border=1, align="C", fill=True)
+
+        _draw_avail_cell(pdf, row_x + col_date, row_y, col_content, row_h, oncall_tokens, font_size)
+        _draw_avail_cell(pdf, row_x + col_date + col_content, row_y, col_content, row_h, session_tokens, font_size)
+
+        pdf.set_xy(row_x, row_y + row_h)
 
     return bytes(pdf.output())
 

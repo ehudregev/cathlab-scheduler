@@ -13,7 +13,12 @@
     .state-no-oncall     { background:#fee2e2; border-color:#ef4444; color:#7f1d1d; }
     .state-want-both     { background:#fff7ed; border-color:#f97316; color:#7c2d12; }
     .state-no-both       { background:#f3e8ff; border-color:#a855f7; color:#4c1d95; }
+    .state-want-oncall-no-session { background:#cffafe; border-color:#06b6d4; color:#164e63; }
+    .state-want-session-no-oncall { background:#fce7f3; border-color:#ec4899; color:#831843; }
     .state-neutral       { background:#f9fafb; border-color:#e5e7eb; color:#374151; }
+    .tool-btn { transition: all 0.15s ease; opacity:.55; }
+    .tool-btn.tool-active { opacity:1; box-shadow:0 0 0 3px rgba(37,99,235,.55); transform: scale(1.04); }
+    .popover-current { box-shadow:0 0 0 3px rgba(37,99,235,.55); }
   </style>
 </head>
 <body class="bg-gray-50 min-h-screen">
@@ -63,7 +68,11 @@
 
       <!-- Legend -->
       <div class="bg-white rounded-xl shadow p-5 mb-4">
-        <p class="font-semibold mb-3">לחץ על תאריך כדי לסמן העדפה — לחץ שוב לשינוי:</p>
+        <p class="font-semibold mb-1">שתי דרכים לסמן:</p>
+        <p class="text-sm text-gray-600 mb-3">
+          <b>1.</b> בחר "כלי סימון" למטה ואז הקש על כמה תאריכים שתרצה — כולם יסומנו מיד באותה אפשרות.<br/>
+          <b>2.</b> ללא כלי פעיל — הקשה על תאריך בודד תפתח חלונית לבחירת האפשרות הרצויה עבורו.
+        </p>
         <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 text-sm">
           <div class="flex items-center gap-2">
             <span class="w-7 h-7 rounded border-2 state-want-session flex items-center justify-center text-xs font-bold">ס</span>
@@ -89,11 +98,28 @@
             <span class="w-7 h-7 rounded border-2 state-no-both flex items-center justify-center text-xs font-bold">✗✗</span>
             <span>לא יכול כלום</span>
           </div>
+          {% if doctor.does_sessions and doctor.does_oncall %}
+          <div class="flex items-center gap-2">
+            <span class="w-7 h-7 rounded border-2 state-want-oncall-no-session flex items-center justify-center text-xs font-bold">כ✗ס</span>
+            <span>רוצה כוננות, לא יכול ססיה</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <span class="w-7 h-7 rounded border-2 state-want-session-no-oncall flex items-center justify-center text-xs font-bold">ס✗כ</span>
+            <span>רוצה ססיה, לא יכול כוננות</span>
+          </div>
+          {% endif %}
           <div class="flex items-center gap-2">
             <span class="w-7 h-7 rounded border-2 state-neutral flex items-center justify-center text-xs"></span>
             <span>ריק = אין העדפה</span>
           </div>
         </div>
+      </div>
+
+      <!-- Tool palette for bulk marking -->
+      <div class="bg-white rounded-xl shadow p-5 mb-4 sticky top-2 z-10">
+        <p class="font-semibold mb-3">כלי סימון מהיר (אופציונלי):</p>
+        <div id="tool-toolbar" class="flex flex-wrap gap-2"></div>
+        <p id="tool-hint" class="hidden text-sm text-blue-700 font-medium mt-3"></p>
       </div>
 
       <!-- Calendar -->
@@ -105,6 +131,18 @@
 
         <!-- Hidden inputs -->
         <div id="form-inputs"></div>
+      </div>
+
+      <!-- Single-day popover (used when no tool is active) -->
+      <div id="day-popover" class="hidden fixed inset-0 z-50 flex items-end sm:items-center justify-center">
+        <div id="popover-backdrop" class="absolute inset-0 bg-black/40"></div>
+        <div class="relative bg-white w-full sm:max-w-sm sm:rounded-2xl rounded-t-2xl p-5 shadow-xl">
+          <div class="flex items-center justify-between mb-4">
+            <h3 id="popover-date-label" class="font-bold text-lg"></h3>
+            <button type="button" id="popover-close" class="text-gray-400 hover:text-gray-600 text-2xl leading-none">&times;</button>
+          </div>
+          <div id="popover-options" class="grid grid-cols-2 gap-2"></div>
+        </div>
       </div>
 
       <button type="submit"
@@ -130,30 +168,39 @@ let cycle = ['neutral'];
 if (doesSessions) cycle.push('want_session');
 if (doesOncall)   cycle.push('want_oncall');
 if (doesSessions && doesOncall) cycle.push('want_both');
+if (doesSessions && doesOncall) cycle.push('want_oncall_no_session');
+if (doesSessions && doesOncall) cycle.push('want_session_no_oncall');
 if (doesSessions) cycle.push('no_session');
 if (doesOncall)   cycle.push('no_oncall');
 if (doesSessions && doesOncall) cycle.push('no_both');
 
 const stateConfig = {
-  neutral:      { label: '',    cls: 'state-neutral',      icon: '' },
-  want_session: { label: 'ס',  cls: 'state-want-session', icon: 'ס' },
-  want_oncall:  { label: 'כ',  cls: 'state-want-oncall',  icon: 'כ' },
-  want_both:    { label: 'סכ', cls: 'state-want-both',    icon: 'סכ' },
-  no_session:   { label: '✗ס', cls: 'state-no-session',   icon: '✗ס' },
-  no_oncall:    { label: '✗כ', cls: 'state-no-oncall',    icon: '✗כ' },
-  no_both:      { label: '✗✗', cls: 'state-no-both',      icon: '✗✗' },
+  neutral:      { label: '',    cls: 'state-neutral',      icon: '',   full: 'ריק / אין העדפה' },
+  want_session: { label: 'ס',  cls: 'state-want-session', icon: 'ס',  full: 'רוצה ססיה' },
+  want_oncall:  { label: 'כ',  cls: 'state-want-oncall',  icon: 'כ',  full: 'רוצה כוננות' },
+  want_both:    { label: 'סכ', cls: 'state-want-both',    icon: 'סכ', full: 'רוצה גם וגם' },
+  want_oncall_no_session: { label: 'כ✗ס', cls: 'state-want-oncall-no-session', icon: 'כ✗ס', full: 'רוצה כוננות, לא יכול ססיה' },
+  want_session_no_oncall: { label: 'ס✗כ', cls: 'state-want-session-no-oncall', icon: 'ס✗כ', full: 'רוצה ססיה, לא יכול כוננות' },
+  no_session:   { label: '✗ס', cls: 'state-no-session',   icon: '✗ס', full: 'לא יכול ססיה' },
+  no_oncall:    { label: '✗כ', cls: 'state-no-oncall',    icon: '✗כ', full: 'לא יכול כוננות' },
+  no_both:      { label: '✗✗', cls: 'state-no-both',      icon: '✗✗', full: 'לא יכול כלום' },
 };
+
+const weekdayNames = ['ראשון','שני','שלישי','רביעי','חמישי','שישי','שבת'];
 
 const states = {};
 Object.entries(existingStates).forEach(([d, s]) => { states[d] = s; });
+
+const dayButtons = {};   // date string -> button element
+let activeTool = null;   // currently selected bulk-marking tool (state name) or null
 
 function dateStr(day) {
   return `${year}-${String(month).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
 }
 
-function nextState(current) {
-  const idx = cycle.indexOf(current || 'neutral');
-  return cycle[(idx + 1) % cycle.length];
+function formatDateLabel(ds) {
+  const d = new Date(ds + 'T00:00:00');
+  return `יום ${weekdayNames[d.getDay()]}, ${d.getDate()}`;
 }
 
 function applyStyle(btn, state) {
@@ -195,22 +242,108 @@ function buildCalendar() {
     btn.className = 'day-btn rounded-lg py-1.5 px-1 border-2 flex flex-col items-center cursor-pointer select-none';
 
     applyStyle(btn, states[ds]);
+    dayButtons[ds] = btn;
     btn.addEventListener('click', () => {
-      states[ds] = nextState(states[ds]);
-      if (states[ds] === 'neutral') delete states[ds];
-      applyStyle(btn, states[ds]);
-      updateInputs();
+      if (activeTool) {
+        // Bulk-paint mode: apply the active tool directly; clicking an already-painted
+        // day again clears it back to neutral.
+        if (states[ds] === activeTool) {
+          delete states[ds];
+        } else {
+          states[ds] = activeTool;
+        }
+        applyStyle(btn, states[ds]);
+        updateInputs();
+      } else {
+        openPopover(ds);
+      }
     });
     cal.appendChild(btn);
   }
   updateInputs();
 }
 
+// ---- Bulk-marking toolbar ----
+function buildToolbar() {
+  const bar = document.getElementById('tool-toolbar');
+  bar.innerHTML = '';
+  const toolStates = cycle.filter(s => s !== 'neutral').concat(['neutral']);
+  toolStates.forEach(state => {
+    const cfg = stateConfig[state];
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.dataset.tool = state;
+    btn.className = `tool-btn flex items-center gap-1.5 px-3 py-2 rounded-lg border-2 text-sm font-medium ${cfg.cls}`;
+    const iconTxt = state === 'neutral' ? '⌫' : cfg.icon;
+    const labelTxt = state === 'neutral' ? 'נקה' : cfg.full;
+    btn.innerHTML = `<span class="font-bold w-5 text-center">${iconTxt}</span><span>${labelTxt}</span>`;
+    btn.addEventListener('click', () => {
+      activeTool = (activeTool === state) ? null : state;
+      refreshToolbarActive();
+    });
+    bar.appendChild(btn);
+  });
+}
+
+function refreshToolbarActive() {
+  document.querySelectorAll('.tool-btn').forEach(b => {
+    b.classList.toggle('tool-active', b.dataset.tool === activeTool);
+  });
+  const hint = document.getElementById('tool-hint');
+  if (activeTool) {
+    const label = activeTool === 'neutral' ? 'נקה' : stateConfig[activeTool].full;
+    hint.textContent = `מצב סימון פעיל: "${label}" — הקש על תאריכים כדי לסמן אותם. הקש שוב על הכלי לכיבוי.`;
+    hint.classList.remove('hidden');
+  } else {
+    hint.classList.add('hidden');
+  }
+}
+
+// ---- Single-day popover ----
+let popoverDate = null;
+
+function openPopover(ds) {
+  popoverDate = ds;
+  document.getElementById('popover-date-label').textContent = formatDateLabel(ds);
+
+  const optionsEl = document.getElementById('popover-options');
+  optionsEl.innerHTML = '';
+  cycle.forEach(state => {
+    const cfg = stateConfig[state];
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    const current = states[ds] === state || (!states[ds] && state === 'neutral');
+    btn.className = `flex items-center gap-2 px-3 py-3 rounded-lg border-2 text-sm font-medium ${cfg.cls}` + (current ? ' popover-current' : '');
+    const iconTxt = state === 'neutral' ? '—' : cfg.icon;
+    const labelTxt = state === 'neutral' ? 'ריק / אין העדפה' : cfg.full;
+    btn.innerHTML = `<span class="font-bold w-5 text-center">${iconTxt}</span><span>${labelTxt}</span>`;
+    btn.addEventListener('click', () => {
+      if (state === 'neutral') { delete states[ds]; } else { states[ds] = state; }
+      applyStyle(dayButtons[ds], states[ds]);
+      updateInputs();
+      closePopover();
+    });
+    optionsEl.appendChild(btn);
+  });
+
+  document.getElementById('day-popover').classList.remove('hidden');
+}
+
+function closePopover() {
+  document.getElementById('day-popover').classList.add('hidden');
+  popoverDate = null;
+}
+
+document.getElementById('popover-backdrop').addEventListener('click', closePopover);
+document.getElementById('popover-close').addEventListener('click', closePopover);
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closePopover(); });
+
 function updateInputs() {
   const container = document.getElementById('form-inputs');
   container.innerHTML = '';
   const groups = {
     want_session: [], want_oncall: [], want_both: [],
+    want_oncall_no_session: [], want_session_no_oncall: [],
     no_session: [], no_oncall: [], no_both: []
   };
   Object.entries(states).forEach(([d, s]) => {
@@ -227,6 +360,7 @@ function updateInputs() {
   });
 }
 
+buildToolbar();
 buildCalendar();
 </script>
 </body>

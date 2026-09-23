@@ -49,6 +49,10 @@ def request_form(token):
             existing_states[d] = "no_oncall"
         for d in existing.no_both:
             existing_states[d] = "no_both"
+        for d in existing.want_oncall_no_session:
+            existing_states[d] = "want_oncall_no_session"
+        for d in existing.want_session_no_oncall:
+            existing_states[d] = "want_session_no_oncall"
 
     import json
     return render_template(
@@ -74,6 +78,8 @@ def submit_request(token):
     no_session = request.form.getlist("no_session[]")
     no_oncall = request.form.getlist("no_oncall[]")
     no_both = request.form.getlist("no_both[]")
+    want_oncall_no_session = request.form.getlist("want_oncall_no_session[]")
+    want_session_no_oncall = request.form.getlist("want_session_no_oncall[]")
     desired_sessions = request.form.get("desired_sessions", type=int)
     triple_raw = request.form.get("allow_triple_session")
     allow_triple = True if triple_raw == "yes" else (False if triple_raw == "no" else None)
@@ -89,6 +95,8 @@ def submit_request(token):
         existing.no_session = no_session
         existing.no_oncall = no_oncall
         existing.no_both = no_both
+        existing.want_oncall_no_session = want_oncall_no_session
+        existing.want_session_no_oncall = want_session_no_oncall
         if doctor.does_sessions:
             existing.desired_sessions = desired_sessions
             existing.allow_triple_session = allow_triple
@@ -107,6 +115,8 @@ def submit_request(token):
         req.no_session = no_session
         req.no_oncall = no_oncall
         req.no_both = no_both
+        req.want_oncall_no_session = want_oncall_no_session
+        req.want_session_no_oncall = want_session_no_oncall
         db.session.add(req)
 
     db.session.commit()

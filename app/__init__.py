@@ -41,6 +41,8 @@ def _migrate(db):
         ("requests", "no_session_json",   "TEXT DEFAULT '[]'"),
         ("requests", "no_oncall_json",    "TEXT DEFAULT '[]'"),
         ("requests", "no_both_json",      "TEXT DEFAULT '[]'"),
+        ("requests", "want_oncall_no_session_json", "TEXT DEFAULT '[]'"),
+        ("requests", "want_session_no_oncall_json", "TEXT DEFAULT '[]'"),
         ("history_entries", "session1_count", "INTEGER DEFAULT 0"),
         ("history_entries", "weekend_units", "INTEGER DEFAULT 0"),
         ("requests", "allow_triple_session", "BOOLEAN"),

@@ -31,6 +31,8 @@ class Request(db.Model):
     no_session_json = db.Column(db.Text, default="[]")         # לא יכול ססיה
     no_oncall_json = db.Column(db.Text, default="[]")          # לא יכול כוננות
     no_both_json = db.Column(db.Text, default="[]")            # לא יכול כלום
+    want_oncall_no_session_json = db.Column(db.Text, default="[]")  # רוצה כוננות, לא יכול ססיה
+    want_session_no_oncall_json = db.Column(db.Text, default="[]")  # רוצה ססיה, לא יכול כוננות
     submitted_at = db.Column(db.DateTime, default=datetime.utcnow)
 
     __table_args__ = (
@@ -73,24 +75,34 @@ class Request(db.Model):
     @no_both.setter
     def no_both(self, v): self._set("no_both_json", v)
 
+    @property
+    def want_oncall_no_session(self): return self._get("want_oncall_no_session_json")
+    @want_oncall_no_session.setter
+    def want_oncall_no_session(self, v): self._set("want_oncall_no_session_json", v)
+
+    @property
+    def want_session_no_oncall(self): return self._get("want_session_no_oncall_json")
+    @want_session_no_oncall.setter
+    def want_session_no_oncall(self, v): self._set("want_session_no_oncall_json", v)
+
     # Derived helpers for the scheduler
     @property
     def unavailable_oncall(self):
         """Dates where doctor can't do on-call."""
-        return set(self.no_oncall) | set(self.no_both)
+        return set(self.no_oncall) | set(self.no_both) | set(self.want_session_no_oncall)
 
     @property
     def unavailable_session(self):
         """Dates where doctor can't do session."""
-        return set(self.no_session) | set(self.no_both)
+        return set(self.no_session) | set(self.no_both) | set(self.want_oncall_no_session)
 
     @property
     def preferred_oncall(self):
-        return set(self.want_oncall) | set(self.want_both)
+        return set(self.want_oncall) | set(self.want_both) | set(self.want_oncall_no_session)
 
     @property
     def preferred_session(self):
-        return set(self.want_session) | set(self.want_both)
+        return set(self.want_session) | set(self.want_both) | set(self.want_session_no_oncall)
 
 
 class ScheduleEntry(db.Model):
