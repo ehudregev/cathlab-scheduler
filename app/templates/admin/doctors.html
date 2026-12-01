@@ -44,8 +44,15 @@
       {% for doc in doctors %}
       <tr class="hover:bg-gray-50">
         <td class="px-4 py-3 font-medium">{{ doc.name }}</td>
-        <td class="px-4 py-3">{{ '✓' if doc.does_oncall else '—' }}</td>
-        <td class="px-4 py-3">{{ '✓' if doc.does_sessions else '—' }}</td>
+        <td class="px-4 py-3">
+          <input type="checkbox" name="does_oncall" form="edit-{{ doc.id }}" class="w-4 h-4 cursor-pointer role-toggle"
+                 {% if doc.does_oncall %}checked{% endif %} title="כוננות"/>
+        </td>
+        <td class="px-4 py-3">
+          <input type="checkbox" name="does_sessions" form="edit-{{ doc.id }}" class="w-4 h-4 cursor-pointer role-toggle"
+                 {% if doc.does_sessions %}checked{% endif %} title="ססיות"/>
+          <form id="edit-{{ doc.id }}" action="/admin/doctors/{{ doc.id }}/edit" method="POST" class="hidden"></form>
+        </td>
         <td class="px-4 py-3">
           <input type="text" readonly
                  value="{{ request.host_url }}doctor/{{ doc.token }}"
@@ -56,7 +63,7 @@
         </td>
         <td class="px-4 py-3">
           <form action="/admin/doctors/{{ doc.id }}/delete" method="POST"
-                onsubmit="return confirm('למחוק את {{ doc.name }}?')">
+                onsubmit="return confirm('למחוק את {{ doc.name }}? הרופא יוסר מהרשימה ומהשיבוצים הבאים, והלינק האישי שלו יפסיק לעבוד. לוחות עבר יישמרו, ואפשר לשחזר אותו בהמשך.')">
             <button class="text-red-500 hover:text-red-700 text-sm">מחק</button>
           </form>
         </td>
@@ -65,4 +72,40 @@
     </tbody>
   </table>
 </div>
+<p class="text-sm text-gray-500 mt-2">סמן או בטל כוננות / ססיות כדי לעדכן את תפקיד הרופא. השינוי נשמר מיד ומופיע גם בטופס הבקשות שלו.</p>
+
+{% if archived %}
+<div class="bg-white rounded-xl shadow overflow-hidden mt-8">
+  <h2 class="text-lg font-semibold px-4 pt-4 pb-2 text-gray-600">רופאים שנמחקו</h2>
+  <table class="w-full text-right">
+    <tbody class="divide-y">
+      {% for doc in archived %}
+      <tr class="text-gray-500">
+        <td class="px-4 py-3">{{ doc.name }}</td>
+        <td class="px-4 py-3 text-left">
+          <form action="/admin/doctors/{{ doc.id }}/restore" method="POST">
+            <button class="text-blue-600 hover:text-blue-800 text-sm">שחזר</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+
+<script>
+document.querySelectorAll('.role-toggle').forEach(cb => {
+  cb.addEventListener('change', () => {
+    const form = document.getElementById(cb.getAttribute('form'));
+    const boxes = document.querySelectorAll(`.role-toggle[form="${form.id}"]`);
+    if (![...boxes].some(b => b.checked)) {
+      alert('רופא חייב לעשות לפחות כוננויות או ססיות.');
+      cb.checked = true;
+      return;
+    }
+    form.submit();
+  });
+});
+</script>
 {% endblock %}

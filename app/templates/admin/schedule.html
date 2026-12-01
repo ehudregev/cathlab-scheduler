@@ -8,8 +8,6 @@
 {% block content %}
 
 {% set DAY_NAMES = ["שני","שלישי","רביעי","חמישי","שישי","שבת","ראשון"] %}
-{% set oncall_doctors = doctors | selectattr("does_oncall") | list %}
-{% set session_doctors = doctors | selectattr("does_sessions") | list %}
 
 <div class="flex items-center justify-between mb-6">
   <h1 class="text-2xl font-bold">לוח {{ month_name }} {{ year }}</h1>

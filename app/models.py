@@ -9,6 +9,9 @@ class Doctor(db.Model):
     name = db.Column(db.String(100), nullable=False)
     does_oncall = db.Column(db.Boolean, default=False)
     does_sessions = db.Column(db.Boolean, default=False)
+    # False = archived ("deleted"): hidden from lists, scheduling and the request link,
+    # but kept so past schedules and history still show the doctor's name.
+    active = db.Column(db.Boolean, default=True, nullable=False)
     token = db.Column(db.String(36), unique=True, nullable=False)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 

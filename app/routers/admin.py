@@ -38,7 +38,7 @@ def submission_target_month():
 @admin_bp.route("/")
 def dashboard():
     month, year = submission_target_month()
-    doctors = Doctor.query.order_by(Doctor.name).all()
+    doctors = active_doctors().order_by(Doctor.name).all()
     requests = Request.query.filter_by(month=month, year=year).all()
     submitted_ids = {r.doctor_id for r in requests}
     status = ScheduleStatus.query.filter_by(month=month, year=year).first()
@@ -53,10 +53,28 @@ def dashboard():
     )
 
 
+def active_doctors():
+    return Doctor.query.filter_by(active=True)
+
+
 @admin_bp.route("/doctors")
 def doctors():
-    doctors = Doctor.query.order_by(Doctor.name).all()
-    return render_template("admin/doctors.html", doctors=doctors)
+    doctors = active_doctors().order_by(Doctor.name).all()
+    archived = Doctor.query.filter_by(active=False).order_by(Doctor.name).all()
+    return render_template("admin/doctors.html", doctors=doctors, archived=archived)
+
+
+@admin_bp.route("/doctors/<int:doctor_id>/edit", methods=["POST"])
+def edit_doctor(doctor_id):
+    doctor = Doctor.query.get_or_404(doctor_id)
+    does_oncall = "does_oncall" in request.form
+    does_sessions = "does_sessions" in request.form
+    # A doctor must do at least one of the two; ignore an empty submission.
+    if does_oncall or does_sessions:
+        doctor.does_oncall = does_oncall
+        doctor.does_sessions = does_sessions
+        db.session.commit()
+    return redirect(url_for("admin.doctors"))
 
 
 @admin_bp.route("/doctors/add", methods=["POST"])
@@ -79,8 +97,18 @@ def add_doctor():
 
 @admin_bp.route("/doctors/<int:doctor_id>/delete", methods=["POST"])
 def delete_doctor(doctor_id):
+    # Archive rather than hard-delete: the doctor's requests, history and past
+    # schedule entries reference this row, and past schedules must keep the name.
     doctor = Doctor.query.get_or_404(doctor_id)
-    db.session.delete(doctor)
+    doctor.active = False
+    db.session.commit()
+    return redirect(url_for("admin.doctors"))
+
+
+@admin_bp.route("/doctors/<int:doctor_id>/restore", methods=["POST"])
+def restore_doctor(doctor_id):
+    doctor = Doctor.query.get_or_404(doctor_id)
+    doctor.active = True
     db.session.commit()
     return redirect(url_for("admin.doctors"))
 
@@ -145,7 +173,19 @@ def view_schedule(year, month):
     holiday_set = get_israeli_holidays(year)
     entries = ScheduleEntry.query.filter_by(month=month, year=year).all()
     entry_map = {(e.date_str, e.entry_type): e for e in entries}
-    doctors = Doctor.query.order_by(Doctor.name).all()
+    # Current eligible doctors, plus anyone already assigned in this month's
+    # schedule — so a past month still shows doctors who were later archived
+    # or whose role changed.
+    oncall_ids = {e.doctor_id for e in entries if e.entry_type == "oncall" and e.doctor_id}
+    session_ids = {e.doctor_id for e in entries
+                   if e.entry_type in ("session1", "session2") and e.doctor_id}
+    doctors = Doctor.query.filter(
+        db.or_(Doctor.active.is_(True), Doctor.id.in_(oncall_ids | session_ids))
+    ).order_by(Doctor.name).all()
+    oncall_doctors = [d for d in doctors
+                      if (d.active and d.does_oncall) or d.id in oncall_ids]
+    session_doctors = [d for d in doctors
+                       if (d.active and d.does_sessions) or d.id in session_ids]
     status = ScheduleStatus.query.filter_by(month=month, year=year).first()
     fairness = calc_fairness(doctors, entries, year, month, holiday_set)
 
@@ -155,6 +195,8 @@ def view_schedule(year, month):
         holiday_set=holiday_set,
         entry_map=entry_map,
         doctors=doctors,
+        oncall_doctors=oncall_doctors,
+        session_doctors=session_doctors,
         month=month,
         year=year,
         month_name=MONTH_NAMES[month],
@@ -236,7 +278,7 @@ def publish(year, month):
 
 @admin_bp.route("/requests/<int:year>/<int:month>")
 def view_requests(year, month):
-    doctors = Doctor.query.order_by(Doctor.name).all()
+    doctors = active_doctors().order_by(Doctor.name).all()
     requests = Request.query.filter_by(month=month, year=year).all()
     req_by_doctor = {r.doctor_id: r for r in requests}
     import calendar
@@ -378,8 +420,8 @@ def download_pdf(year, month):
 def download_availability_pdf(year, month):
     days = get_month_days(year, month)
     holiday_set = get_israeli_holidays(year)
-    oncall_doctors = Doctor.query.filter_by(does_oncall=True).order_by(Doctor.name).all()
-    session_doctors = Doctor.query.filter_by(does_sessions=True).order_by(Doctor.name).all()
+    oncall_doctors = active_doctors().filter_by(does_oncall=True).order_by(Doctor.name).all()
+    session_doctors = active_doctors().filter_by(does_sessions=True).order_by(Doctor.name).all()
     reqs = Request.query.filter_by(month=month, year=year).all()
     req_by_doctor = {r.doctor_id: r for r in reqs}
 
@@ -399,7 +441,7 @@ def download_availability_pdf(year, month):
 
 @admin_bp.route("/history")
 def history():
-    doctors = Doctor.query.order_by(Doctor.name).all()
+    doctors = active_doctors().order_by(Doctor.name).all()
     history = HistoryEntry.query.order_by(HistoryEntry.year.desc(), HistoryEntry.month.desc()).all()
     return render_template("admin/history.html", doctors=doctors, history=history)
 
@@ -490,7 +532,7 @@ def import_history_csv():
 
     db.session.commit()
     return render_template("admin/history.html",
-                           doctors=Doctor.query.order_by(Doctor.name).all(),
+                           doctors=active_doctors().order_by(Doctor.name).all(),
                            history=HistoryEntry.query.order_by(
                                HistoryEntry.year.desc(), HistoryEntry.month.desc()).all(),
                            import_errors=errors,

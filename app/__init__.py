@@ -46,6 +46,7 @@ def _migrate(db):
         ("history_entries", "session1_count", "INTEGER DEFAULT 0"),
         ("history_entries", "weekend_units", "INTEGER DEFAULT 0"),
         ("requests", "allow_triple_session", "BOOLEAN"),
+        ("doctors", "active", "BOOLEAN NOT NULL DEFAULT TRUE"),
     ]
     with db.engine.connect() as conn:
         for table, column, col_def in new_columns:

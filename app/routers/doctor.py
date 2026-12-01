@@ -21,7 +21,7 @@ def get_target_month():
 
 @doctor_bp.route("/<token>")
 def request_form(token):
-    doctor = Doctor.query.filter_by(token=token).first_or_404()
+    doctor = Doctor.query.filter_by(token=token, active=True).first_or_404()
     month, year = get_target_month()
 
     existing = Request.query.filter_by(
@@ -69,7 +69,7 @@ def request_form(token):
 
 @doctor_bp.route("/<token>/submit", methods=["POST"])
 def submit_request(token):
-    doctor = Doctor.query.filter_by(token=token).first_or_404()
+    doctor = Doctor.query.filter_by(token=token, active=True).first_or_404()
     month, year = get_target_month()
 
     want_session = request.form.getlist("want_session[]")

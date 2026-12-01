@@ -128,8 +128,8 @@ def generate_schedule(year, month, db, Doctor, Request, ScheduleEntry, HistoryEn
     days = get_month_days(year, month)
 
     # Load doctors
-    oncall_doctors = Doctor.query.filter_by(does_oncall=True).all()
-    session_doctors = Doctor.query.filter_by(does_sessions=True).all()
+    oncall_doctors = Doctor.query.filter_by(does_oncall=True, active=True).all()
+    session_doctors = Doctor.query.filter_by(does_sessions=True, active=True).all()
 
     # Load requests for this month
     requests = Request.query.filter_by(month=month, year=year).all()
