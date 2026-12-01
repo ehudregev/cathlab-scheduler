@@ -9,9 +9,13 @@ def create_app():
     app = Flask(__name__)
 
     database_url = os.environ.get("DATABASE_URL", "sqlite:///cathlab.db")
-    # Railway uses postgres:// but SQLAlchemy needs postgresql://
-    if database_url.startswith("postgres://"):
-        database_url = database_url.replace("postgres://", "postgresql://", 1)
+    # Railway gives postgres:// (or postgresql://). Name the psycopg2 driver
+    # explicitly: newer SQLAlchemy defaults postgresql:// to psycopg (v3),
+    # which isn't installed.
+    for prefix in ("postgres://", "postgresql://"):
+        if database_url.startswith(prefix):
+            database_url = "postgresql+psycopg2://" + database_url[len(prefix):]
+            break
 
     app.config["SQLALCHEMY_DATABASE_URI"] = database_url
     app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
